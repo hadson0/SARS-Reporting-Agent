@@ -1,41 +1,75 @@
 """Visualization and Statistical Analysis Tools.
 
-This module provides tools for generating SARS charts and statistical analysis.
+This module provides tools for generating interactive Plotly charts and statistical analysis.
 """
 
 import json
-from typing import Any
+from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
+import plotly.express as px
+import plotly.graph_objects as go
 from crewai.tools import tool as crewai_tool
+from plotly.subplots import make_subplots
 
-from src.config import OUTPUT_DIR
+from src.config import get_output_dir
+
+# Color palette - modern dark theme
+COLORS = {
+    "primary": "#3b82f6",
+    "secondary": "#10b981",
+    "accent": "#f59e0b",
+    "danger": "#ef4444",
+    "muted": "#64748b",
+    "background": "#0f172a",
+    "surface": "#1e293b",
+    "text": "#f1f5f9",
+}
+
+PLOTLY_TEMPLATE = {
+    "layout": {
+        "paper_bgcolor": COLORS["background"],
+        "plot_bgcolor": COLORS["surface"],
+        "font": {"color": COLORS["text"], "family": "Inter, system-ui, sans-serif"},
+        "title": {"font": {"size": 20, "color": COLORS["text"]}},
+        "xaxis": {"gridcolor": "#334155", "linecolor": "#475569"},
+        "yaxis": {"gridcolor": "#334155", "linecolor": "#475569"},
+        "legend": {"bgcolor": "rgba(0,0,0,0)"},
+    }
+}
 
 
-def _setup_style() -> None:
-    """Configure matplotlib/seaborn style."""
-    sns.set_theme(style="whitegrid", palette="muted")
-    plt.rcParams["font.family"] = "sans-serif"
-    plt.rcParams["figure.facecolor"] = "white"
+def _apply_theme(fig: go.Figure) -> go.Figure:
+    """Apply dark theme to Plotly figure."""
+    fig.update_layout(
+        paper_bgcolor=COLORS["background"],
+        plot_bgcolor=COLORS["surface"],
+        font=dict(color=COLORS["text"], family="Inter, system-ui, sans-serif", size=12),
+        title_font=dict(size=18, color=COLORS["text"]),
+        xaxis=dict(gridcolor="#334155", linecolor="#475569", tickfont=dict(size=11)),
+        yaxis=dict(gridcolor="#334155", linecolor="#475569", tickfont=dict(size=11)),
+        legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=11)),
+        margin=dict(l=60, r=40, t=60, b=60),
+        hoverlabel=dict(bgcolor=COLORS["surface"], font_size=12),
+    )
+    return fig
 
 
 @crewai_tool
 def generate_sars_charts(daily_data: str, monthly_data: str) -> str:
-    """Generate 4 SARS charts: daily trend, monthly bars, 7-day rolling average, and weekly heatmap.
+    """Generate 4 interactive Plotly charts as HTML files.
 
     Args:
         daily_data: JSON '[{"date": "2025-01-01", "cases": 150}, ...]'
         monthly_data: JSON '[{"month": "2025-01", "cases": 4500}, ...]'
 
     Returns:
-        Paths to generated PNG files.
+        Paths to generated HTML chart files.
     """
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    _setup_style()
-    chart_paths = []
+    output_dir = get_output_dir()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    chart_files = []
 
     try:
         # Parse data
@@ -52,81 +86,115 @@ def generate_sars_charts(daily_data: str, monthly_data: str) -> str:
         monthly_df = monthly_df.sort_values("month")
         monthly_df["month_label"] = monthly_df["month"].dt.strftime("%b/%Y")
 
-        # Chart 1: Daily cases line chart
-        fig, ax = plt.subplots(figsize=(12, 5))
-        ax.plot(daily_df["date"], daily_df["cases"], marker="o", linewidth=2,
-                markersize=5, color="#2563eb", label="Casos diários")
-        ax.fill_between(daily_df["date"], daily_df["cases"], alpha=0.3, color="#2563eb")
-        ax.set_title("Casos Diários de SRAG (Últimos 30 Dias)", fontsize=14, fontweight="bold")
-        ax.set_ylabel("Número de Casos", fontsize=11)
-        ax.tick_params(axis="x", rotation=45)
-        ax.legend()
-        plt.tight_layout()
-        path = OUTPUT_DIR / "daily_cases_30d.png"
-        plt.savefig(path, dpi=150, bbox_inches="tight")
-        plt.close(fig)
-        chart_paths.append(str(path))
+        # Chart 1: Daily cases with area fill
+        fig1 = go.Figure()
+        fig1.add_trace(go.Scatter(
+            x=daily_df["date"],
+            y=daily_df["cases"],
+            mode="lines+markers",
+            name="Casos diários",
+            line=dict(color=COLORS["primary"], width=2),
+            marker=dict(size=6, color=COLORS["primary"]),
+            fill="tozeroy",
+            fillcolor="rgba(59, 130, 246, 0.2)",
+            hovertemplate="<b>%{x|%d/%m/%Y}</b><br>Casos: %{y:,.0f}<extra></extra>",
+        ))
+        fig1.update_layout(
+            title="📊 Casos Diários de SRAG (Últimos 30 Dias)",
+            xaxis_title="Data",
+            yaxis_title="Número de Casos",
+            hovermode="x unified",
+        )
+        _apply_theme(fig1)
+        path1 = output_dir / "daily_cases_30d.html"
+        fig1.write_html(str(path1), include_plotlyjs="cdn", full_html=False)
+        chart_files.append(str(path1))
 
-        # Chart 2: Monthly cases bar chart
-        fig, ax = plt.subplots(figsize=(12, 5))
-        colors = ["#ef4444" if i >= len(monthly_df) - 3 else "#10b981"
-                  for i in range(len(monthly_df))]
-        bars = ax.bar(monthly_df["month_label"], monthly_df["cases"],
-                      color=colors, edgecolor="#059669", linewidth=1.2)
-        for bar in bars:
-            height = bar.get_height()
-            ax.annotate(f"{int(height):,}".replace(",", "."),
-                        xy=(bar.get_x() + bar.get_width() / 2, height),
-                        xytext=(0, 3), textcoords="offset points",
-                        ha="center", va="bottom", fontsize=8)
-        ax.set_title("Casos Mensais de SRAG (Últimos 12 Meses)", fontsize=14, fontweight="bold")
-        ax.set_ylabel("Número de Casos", fontsize=11)
-        ax.tick_params(axis="x", rotation=45)
-        plt.tight_layout()
-        path = OUTPUT_DIR / "monthly_cases_12m.png"
-        plt.savefig(path, dpi=150, bbox_inches="tight")
-        plt.close(fig)
-        chart_paths.append(str(path))
+        # Chart 2: Monthly cases bar chart with gradient
+        colors_monthly = [COLORS["danger"] if i >= len(monthly_df) - 3 else COLORS["secondary"]
+                         for i in range(len(monthly_df))]
+        fig2 = go.Figure()
+        fig2.add_trace(go.Bar(
+            x=monthly_df["month_label"],
+            y=monthly_df["cases"],
+            marker=dict(color=colors_monthly, line=dict(color=COLORS["text"], width=1)),
+            text=[f"{int(v):,}".replace(",", ".") for v in monthly_df["cases"]],
+            textposition="outside",
+            textfont=dict(size=10, color=COLORS["text"]),
+            hovertemplate="<b>%{x}</b><br>Casos: %{y:,.0f}<extra></extra>",
+        ))
+        fig2.update_layout(
+            title="📈 Casos Mensais de SRAG (Últimos 12 Meses)",
+            xaxis_title="",
+            yaxis_title="Número de Casos",
+            showlegend=False,
+        )
+        _apply_theme(fig2)
+        path2 = output_dir / "monthly_cases_12m.html"
+        fig2.write_html(str(path2), include_plotlyjs="cdn", full_html=False)
+        chart_files.append(str(path2))
 
-        # Chart 3: 7-day rolling average trend
+        # Chart 3: 7-day rolling average
         if len(daily_df) >= 7:
             daily_df["rolling_avg"] = daily_df["cases"].rolling(window=7, min_periods=1).mean()
-            fig, ax = plt.subplots(figsize=(12, 5))
-            ax.bar(daily_df["date"], daily_df["cases"], alpha=0.4, color="#94a3b8", label="Casos diários")
-            ax.plot(daily_df["date"], daily_df["rolling_avg"], linewidth=3,
-                    color="#dc2626", label="Média móvel 7 dias")
-            ax.set_title("Tendência: Média Móvel de 7 Dias", fontsize=14, fontweight="bold")
-            ax.set_ylabel("Número de Casos", fontsize=11)
-            ax.tick_params(axis="x", rotation=45)
-            ax.legend()
-            plt.tight_layout()
-            path = OUTPUT_DIR / "rolling_avg_7d.png"
-            plt.savefig(path, dpi=150, bbox_inches="tight")
-            plt.close(fig)
-            chart_paths.append(str(path))
+            fig3 = go.Figure()
+            fig3.add_trace(go.Bar(
+                x=daily_df["date"],
+                y=daily_df["cases"],
+                name="Casos diários",
+                marker=dict(color=COLORS["muted"], opacity=0.5),
+                hovertemplate="Casos: %{y:,.0f}<extra></extra>",
+            ))
+            fig3.add_trace(go.Scatter(
+                x=daily_df["date"],
+                y=daily_df["rolling_avg"],
+                mode="lines",
+                name="Média móvel 7 dias",
+                line=dict(color=COLORS["danger"], width=3),
+                hovertemplate="Média: %{y:,.1f}<extra></extra>",
+            ))
+            fig3.update_layout(
+                title="📉 Tendência: Média Móvel de 7 Dias",
+                xaxis_title="Data",
+                yaxis_title="Número de Casos",
+                hovermode="x unified",
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            _apply_theme(fig3)
+            path3 = output_dir / "rolling_avg_7d.html"
+            fig3.write_html(str(path3), include_plotlyjs="cdn", full_html=False)
+            chart_files.append(str(path3))
 
-        # Chart 4: Year-over-year monthly comparison
+        # Chart 4: Year-over-year comparison
         monthly_df["year"] = monthly_df["month"].dt.year
         monthly_df["month_num"] = monthly_df["month"].dt.month
-        pivot = monthly_df.pivot_table(index="month_num", columns="year",
-                                        values="cases", aggfunc="sum")
-        if not pivot.empty and len(pivot.columns) >= 1:
-            fig, ax = plt.subplots(figsize=(12, 5))
-            pivot.plot(kind="bar", ax=ax, width=0.8)
-            ax.set_title("Comparação Ano a Ano por Mês", fontsize=14, fontweight="bold")
-            ax.set_xlabel("Mês")
-            ax.set_ylabel("Número de Casos", fontsize=11)
-            ax.set_xticklabels(["Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
-                               "Jul", "Ago", "Set", "Out", "Nov", "Dez"][:len(pivot)],
-                              rotation=45)
-            ax.legend(title="Ano")
-            plt.tight_layout()
-            path = OUTPUT_DIR / "year_comparison.png"
-            plt.savefig(path, dpi=150, bbox_inches="tight")
-            plt.close(fig)
-            chart_paths.append(str(path))
+        month_names = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+                      "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
 
-        return f"Charts generated:\n- " + "\n- ".join(chart_paths)
+        fig4 = go.Figure()
+        year_colors = {2024: COLORS["muted"], 2025: COLORS["accent"]}
+        for year in sorted(monthly_df["year"].unique()):
+            year_data = monthly_df[monthly_df["year"] == year]
+            fig4.add_trace(go.Bar(
+                x=[month_names[m - 1] for m in year_data["month_num"]],
+                y=year_data["cases"],
+                name=str(year),
+                marker=dict(color=year_colors.get(year, COLORS["primary"])),
+                hovertemplate=f"<b>{year}</b><br>Casos: %{{y:,.0f}}<extra></extra>",
+            ))
+        fig4.update_layout(
+            title="📊 Comparação Ano a Ano por Mês",
+            xaxis_title="Mês",
+            yaxis_title="Número de Casos",
+            barmode="group",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        )
+        _apply_theme(fig4)
+        path4 = output_dir / "year_comparison.html"
+        fig4.write_html(str(path4), include_plotlyjs="cdn", full_html=False)
+        chart_files.append(str(path4))
+
+        return f"Charts generated:\n- " + "\n- ".join(chart_files)
 
     except json.JSONDecodeError as e:
         return f"Error parsing JSON: {e}"
