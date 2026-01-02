@@ -3,15 +3,17 @@
 Defines 4 agents and their sequential tasks:
 1. Data Analyst: Extract data, calculate rates, generate charts
 2. News Researcher: Find contextual news
-3. Lead Editor: Compile PT-BR report
+3. Lead Editor: Compile PT-BR report in Markdown
 4. Quality Reviewer: Review and fix report issues
+
+HTML conversion is handled programmatically after the crew completes.
 """
 
 from datetime import datetime
 
 from crewai import Agent, Crew, Process, Task
 
-from src.config import OUTPUT_DIR
+from src.config import create_output_dir, get_output_dir
 from src.tools.database import crew_query_sars_db
 from src.tools.news import crew_search_news
 from src.tools.visualization import (
@@ -30,7 +32,7 @@ def create_data_analyst(verbose: bool = False) -> Agent:
         role="Epidemiologist & Data Analyst",
         goal=(
             "Extract SARS data, calculate epidemiological rates, perform statistical "
-            "analysis, and generate 4 visualization charts."
+            "analysis, and generate 4 interactive Plotly charts."
         ),
         backstory=(
             "Expert epidemiologist with DuckDB expertise. DT_NOTIFIC is DATE (YYYY-MM-DD). "
@@ -92,7 +94,7 @@ def create_quality_reviewer(verbose: bool = False) -> Agent:
             "2) Date correctness (report date must be {date}) "
             "3) Portuguese grammar and formal tone "
             "4) Complete sections (all 5 sections present) "
-            "5) Chart references (all 4 images properly linked) "
+            "5) Chart references (all 4 charts properly linked) "
             "6) Citation accuracy (URLs present and formatted) "
             "7) Number formatting (Brazilian format: 1.234,56) "
             "You output ONLY the corrected report, nothing else."
@@ -115,9 +117,9 @@ STEP 1 - SQL QUERIES (use YEAR(DT_NOTIFIC::DATE)):
 5. Daily last 30d: SELECT DT_NOTIFIC::DATE as date, COUNT(*) as cases FROM sars_data WHERE DT_NOTIFIC::DATE >= CURRENT_DATE - 30 GROUP BY 1 ORDER BY 1
 6. Monthly last 12m: SELECT STRFTIME(DT_NOTIFIC::DATE, '%Y-%m') as month, COUNT(*) as cases FROM sars_data WHERE DT_NOTIFIC::DATE >= CURRENT_DATE - 365 GROUP BY 1 ORDER BY 1
 
-STEP 2 - GENERATE 4 CHARTS:
+STEP 2 - GENERATE 4 INTERACTIVE CHARTS:
 Call generate_sars_charts with daily_data and monthly_data as JSON strings.
-This creates: daily_cases_30d.png, monthly_cases_12m.png, rolling_avg_7d.png, year_comparison.png
+This creates: daily_cases_30d.html, monthly_cases_12m.html, rolling_avg_7d.html, year_comparison.html
 
 STEP 3 - STATISTICAL ANALYSIS:
 Call calculate_statistics with monthly_data JSON to get trend analysis.
@@ -128,7 +130,7 @@ Call calculate_rates_comparison with:
 - data_2025: '{"cases": X, "deaths": Y, "icu": Z, "vaccinated": W}'""",
         expected_output="""Complete analysis with:
 1. Year-by-year counts (2024 vs 2025)
-2. Four chart paths
+2. Four HTML chart paths
 3. Statistical summary (trends, growth rates)
 4. Rates comparison table""",
         agent=agent,
@@ -164,6 +166,7 @@ def create_report_task(agent: Agent, context: list[Task]) -> Task:
 IMPORTANT: 
 - Start immediately with "# Boletim Epidemiológico — SRAG". No introduction.
 - Today's date is: {CURRENT_DATE}
+- Use RELATIVE paths for charts (just the filename, not full paths)
 
 STRUCTURE:
 
@@ -185,18 +188,18 @@ Include:
 Use Brazilian number format (1.234,56). Explain what each statistic means.
 
 ## 3. Visualizações
-Include all 4 charts with explanatory captions:
+Include all 4 charts with explanatory captions (USE ONLY FILENAMES, NOT FULL PATHS):
 
-![Casos diários nos últimos 30 dias](daily_cases_30d.png)
+![Casos diários nos últimos 30 dias](daily_cases_30d.html)
 *Figura 1: Evolução diária dos casos de SRAG. [Add interpretation]*
 
-![Casos mensais nos últimos 12 meses](monthly_cases_12m.png)
+![Casos mensais nos últimos 12 meses](monthly_cases_12m.html)
 *Figura 2: Distribuição mensal. [Add interpretation]*
 
-![Média móvel de 7 dias](rolling_avg_7d.png)
+![Média móvel de 7 dias](rolling_avg_7d.html)
 *Figura 3: Tendência suavizada. [Add interpretation]*
 
-![Comparação ano a ano](year_comparison.png)
+![Comparação ano a ano](year_comparison.html)
 *Figura 4: Comparação entre anos. [Add interpretation]*
 
 ## 4. Contexto Epidemiológico
@@ -244,6 +247,7 @@ STRICT QUALITY CHECKS:
    - All 5 sections present (Resumo, Análise, Visualizações, Contexto, Conclusões)
    - All 4 charts referenced with proper markdown image syntax
    - All charts have explanatory captions
+   - Chart paths must be FILENAMES ONLY (e.g., daily_cases_30d.html, NOT full paths)
 
 4. **Citations**
    - All news sources have working URLs
@@ -266,7 +270,6 @@ Start directly with "# Boletim Epidemiológico — SRAG".""",
         expected_output="Complete corrected Markdown report with all issues fixed.",
         agent=agent,
         context=context,
-        output_file=str(OUTPUT_DIR / "relatorio_srag.md"),
     )
 
 
@@ -303,20 +306,32 @@ def run_crew(dev_mode: bool = False) -> str:
     Returns:
         Final reviewed report in Brazilian Portuguese.
     """
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    from src.tools.html_converter import generate_html_report
+
+    # Create new timestamped output directory for this run
+    output_dir = create_output_dir()
+
     crew = create_crew(dev_mode=dev_mode)
     result = crew.kickoff()
 
-    # Extract report content from result
-    if hasattr(result, "raw") and result.raw:
-        report_content = result.raw
-    elif hasattr(result, "output") and result.output:
-        report_content = result.output
-    else:
-        report_content = str(result)
+    # Extract markdown from QA task output
+    try:
+        qa_output = crew.tasks[3].output
+        if hasattr(qa_output, "raw") and qa_output.raw:
+            md_content = qa_output.raw
+        else:
+            md_content = str(qa_output) if qa_output else str(result)
+    except (IndexError, AttributeError):
+        if hasattr(result, "raw") and result.raw:
+            md_content = result.raw
+        else:
+            md_content = str(result)
 
-    # Save report to file
-    report_path = OUTPUT_DIR / "relatorio_srag.md"
-    report_path.write_text(report_content, encoding="utf-8")
+    # Save Markdown report
+    md_path = output_dir / "relatorio_srag.md"
+    md_path.write_text(md_content, encoding="utf-8")
 
-    return report_content
+    # Generate HTML report
+    html_result = generate_html_report(md_content, output_dir)
+
+    return f"Report generated in: {output_dir}\n\nFiles:\n- relatorio_srag.md\n- relatorio_srag.html\n- 4 interactive charts (.html)\n\n{html_result}"
