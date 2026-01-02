@@ -16,7 +16,7 @@ load_dotenv()
 import structlog
 
 from src.agents import run_crew
-from src.config import OUTPUT_DIR, is_dev_mode
+from src.config import get_output_dir, is_dev_mode
 
 
 def configure_logging(dev_mode: bool) -> None:
@@ -81,8 +81,9 @@ def main(dev_mode: bool = False) -> str:
     result = run_crew(dev_mode=dev_mode)
     elapsed = round(time.perf_counter() - start, 1)
 
+    output_dir = get_output_dir()
     if dev_mode:
-        log.info("completed", seconds=elapsed, output_dir=str(OUTPUT_DIR))
+        log.info("completed", seconds=elapsed, output_dir=str(output_dir))
     else:
         log.info("completed", seconds=elapsed)
 
@@ -98,4 +99,3 @@ if __name__ == "__main__":
     print("RELATÓRIO SRAG")
     print("=" * 60 + "\n")
     print(report)
-    print(f"\n📁 Output: {OUTPUT_DIR}")
