@@ -36,23 +36,25 @@ You can also set `DEV_MODE=true` in `.env` for persistent dev mode.
 ```
 src/
 ├── main.py       # Entry point with mode handling
-├── config.py     # Settings, paths, mode detection
-├── agents.py     # 4 agents, tasks, orchestration
+├── config.py     # Settings, paths, timestamped output dirs
+├── agents.py     # 5 agents, tasks, orchestration
 ├── ingest.py     # Data ingestion
 └── tools/
     ├── database.py       # DuckDB queries
     ├── news.py           # Tavily search
-    └── visualization.py  # Charts & statistics
+    ├── visualization.py  # Plotly charts & statistics
+    └── html_converter.py # Markdown → HTML conversion
 ```
 
 ## Pipeline
 
 | Agent | Role |
 |-------|------|
-| **Data Analyst** | Extract data, calculate rates, perform statistical analysis, generate 4 charts |
+| **Data Analyst** | Extract data, calculate rates, perform statistical analysis, generate 4 interactive charts |
 | **News Researcher** | Find Brazilian health news context |
-| **Lead Editor** | Write comprehensive report in Portuguese |
+| **Lead Editor** | Write comprehensive report in Portuguese (Markdown) |
 | **Quality Reviewer** | Review report, fix errors, ensure accuracy |
+| **HTML Designer** | Convert to beautiful HTML with embedded Plotly charts |
 
 ## Tools
 
@@ -60,36 +62,38 @@ src/
 |------|-------------|
 | `crew_query_sars_db` | Execute SQL on DuckDB database |
 | `crew_search_news` | Search Tavily for health news |
-| `generate_sars_charts` | Generate 4 PNG charts |
+| `generate_sars_charts` | Generate 4 interactive Plotly HTML charts |
 | `calculate_statistics` | Trend analysis & growth rates |
 | `calculate_rates_comparison` | Year-over-year comparison |
+| `convert_report_to_html` | Convert Markdown to styled HTML with embedded charts |
 
 ## Output
 
+Each run creates a timestamped folder:
+
 ```
 outputs/
-├── relatorio_srag.md      # Complete reviewed report
-├── daily_cases_30d.png    # Daily cases trend
-├── monthly_cases_12m.png  # Monthly cases bars
-├── rolling_avg_7d.png     # 7-day moving average
-└── year_comparison.png    # Year-over-year comparison
+└── 2026-01-02_14-30-45/
+    ├── relatorio_srag.md      # Markdown report
+    ├── relatorio_srag.html    # Styled HTML report (primary output)
+    ├── daily_cases_30d.html   # Interactive daily cases chart
+    ├── monthly_cases_12m.html # Interactive monthly cases chart
+    ├── rolling_avg_7d.html    # 7-day moving average chart
+    └── year_comparison.html   # Year-over-year comparison chart
 ```
 
 ## Report Sections
 
 1. **Resumo Executivo** - Key findings and overall situation
 2. **Análise Estatística** - Detailed metrics with interpretation
-3. **Visualizações** - 4 charts with explanatory captions
+3. **Visualizações** - 4 interactive charts with explanatory captions
 4. **Contexto Epidemiológico** - News integration with citations
 5. **Conclusões e Recomendações** - Actionable insights
 
-## Quality Assurance
+## Features
 
-The final QA agent automatically checks:
-- ✓ Date accuracy (uses current date)
-- ✓ Number formatting (Brazilian format)
-- ✓ Data consistency
-- ✓ Complete sections
-- ✓ Chart references
-- ✓ Citation URLs
-- ✓ Portuguese grammar
+- ✨ **Interactive Charts** - Plotly-powered visualizations with hover effects
+- 🎨 **Beautiful HTML** - Dark theme, responsive design, professional styling
+- 📁 **Organized Output** - Timestamped folders for each run
+- ✓ **Quality Assurance** - Automated review and error correction
+- 📊 **Statistical Analysis** - Trends, seasonality, growth rates
