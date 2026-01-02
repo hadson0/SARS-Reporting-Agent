@@ -228,7 +228,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <body>
     <header>
         <div class="container">
-            <h1>🏥 Boletim Epidemiológico — SRAG</h1>
+            <h1> Boletim Epidemiológico — SRAG</h1>
             <p class="subtitle">Síndrome Respiratória Aguda Grave | Brasil</p>
         </div>
     </header>
@@ -240,7 +240,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </main>
 
     <footer class="footer">
-        <p>Gerado automaticamente pelo SARS Reporting Agent</p>
+        <p>{{FOOTER_TEXT}}</p>
     </footer>
 </body>
 </html>"""
@@ -250,26 +250,32 @@ def _markdown_to_html(markdown: str) -> str:
     """Convert Markdown content to HTML."""
     html = markdown
 
-    # Remove the main title (we have it in the header)
     html = re.sub(r'^#\s+Boletim Epidemiológico.*?\n', '', html, flags=re.MULTILINE)
 
     # Convert headers
     html = re.sub(r'^##\s+(.+)$', r'<h2>\1</h2>', html, flags=re.MULTILINE)
     html = re.sub(r'^###\s+(.+)$', r'<h3>\1</h3>', html, flags=re.MULTILINE)
 
-    # Preserve image references (convert to placeholder before link conversion)
+    # Preserve image references
     html = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', r'{{IMG:\1::\2}}', html)
 
     # Convert bold
     html = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', html)
 
-    # Convert italic (but not already converted)
+    # Convert italic
     html = re.sub(r'(?<!\*)\*([^*]+)\*(?!\*)', r'<em>\1</em>', html)
 
-    # Convert links (but not images which are now placeholders)
+    # Convert markdown links [text](url)
     html = re.sub(r'\[([^\]]+)\]\(([^)]+)\)', r'<a href="\2" target="_blank">\1</a>', html)
 
-    # Restore image placeholders as HTML
+    # Convert bare URL links [https://...]
+    html = re.sub(
+        r'\[(https?://[^\]]+)\]',
+        r'<a href="\1" target="_blank">link</a>',
+        html
+    )
+
+    # Restore image placeholders
     html = re.sub(r'\{\{IMG:([^:]*?)::([^}]+?)\}\}', r'<div class="image-placeholder" data-title="\1" data-src="\2"></div>', html)
 
     # Convert tables
@@ -285,7 +291,7 @@ def _markdown_to_html(markdown: str) -> str:
             table_html += f'<th>{header}</th>'
         table_html += '</tr>\n</thead>\n<tbody>\n'
 
-        # Data rows (skip separator line)
+        # Data rows 
         for line in lines[2:]:
             if line.strip():
                 cells = [cell.strip() for cell in line.split('|') if cell.strip()]
@@ -302,7 +308,7 @@ def _markdown_to_html(markdown: str) -> str:
         table_html += '</tbody>\n</table>'
         return table_html
 
-    # Find tables (lines starting with |)
+    # Find tables
     html = re.sub(r'(\|[^\n]+\|[\n])+', convert_table, html)
 
     # Convert unordered lists
@@ -323,7 +329,7 @@ def _markdown_to_html(markdown: str) -> str:
 
     html = re.sub(r'(^\d+\.\s+.+$\n?)+', convert_ol, html, flags=re.MULTILINE)
 
-    # Convert paragraphs (lines that aren't already wrapped)
+    # Convert paragraphs
     lines = html.split('\n')
     result = []
     for line in lines:
@@ -373,7 +379,7 @@ def _embed_charts(html: str, output_dir: Path) -> str:
                 html
             )
 
-    # Remove caption paragraphs (they're already handled)
+    # Remove caption paragraphs
     html = re.sub(r'<p><em>Figura\s+\d+:[^<]+</em></p>', '', html)
 
     return html
@@ -389,15 +395,35 @@ def generate_html_report(markdown_content: str, output_dir: Path) -> str:
     Returns:
         Status message.
     """
+    from datetime import datetime
+
     try:
+        # Extract date from markdown
+        date_match = re.search(r'Relatório gerado em (\d{2}/\d{2}/\d{4})', markdown_content)
+        if date_match:
+            report_date = date_match.group(1)
+        else:
+            report_date = datetime.now().strftime("%d/%m/%Y")
+
         # Convert markdown to HTML
         content_html = _markdown_to_html(markdown_content)
+
+        # Remove the "Relatório gerado em" line from content
+        content_html = re.sub(
+            r'<p>Relatório gerado em \d{2}/\d{2}/\d{4}\.?</p>',
+            '',
+            content_html
+        )
 
         # Embed Plotly charts
         content_html = _embed_charts(content_html, output_dir)
 
-        # Generate full HTML page using simple string replacement
+        # Generate full HTML page
         full_html = HTML_TEMPLATE.replace("{{CONTENT}}", content_html)
+        full_html = full_html.replace(
+            "{{FOOTER_TEXT}}",
+            f"Relatório gerado automaticamente pelo SARS Reporting Agent em {report_date}"
+        )
 
         # Save HTML file
         html_path = output_dir / "relatorio_srag.html"
