@@ -3,6 +3,7 @@
 Provides paths and settings for the SARS Reporting Agent.
 """
 
+import os
 from pathlib import Path
 
 from pydantic import Field
@@ -29,5 +30,18 @@ class Settings(BaseSettings):
     tavily_api_key: str = Field(default="")
     model_name: str = Field(default="gpt-4o")
 
+    # Dev mode: enables verbose logging and detailed output
+    dev_mode: bool = Field(default=False)
+
 
 settings = Settings()
+
+
+def is_dev_mode() -> bool:
+    """Check if running in development mode.
+
+    Can be set via:
+    - DEV_MODE=true in .env
+    - --dev CLI argument (handled in main.py)
+    """
+    return settings.dev_mode or os.environ.get("DEV_MODE", "").lower() in ("true", "1", "yes")
