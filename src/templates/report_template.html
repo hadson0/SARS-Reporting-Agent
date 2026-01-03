@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Boletim Epidemiológico — SRAG</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0f172a;
+            --bg-secondary: #1e293b;
+            --bg-card: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --accent-blue: #3b82f6;
+            --accent-green: #10b981;
+            --accent-amber: #f59e0b;
+            --accent-red: #ef4444;
+            --border-color: #334155;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.7;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        header {
+            background: linear-gradient(135deg, var(--bg-secondary) 0%, #0f172a 100%);
+            border-bottom: 1px solid var(--border-color);
+            padding: 3rem 0;
+            margin-bottom: 2rem;
+        }
+
+        header h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-green));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 0.5rem;
+        }
+
+        header .subtitle {
+            color: var(--text-secondary);
+            font-size: 1.1rem;
+        }
+
+        .content {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 2.5rem;
+            margin-bottom: 2rem;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: var(--accent-blue);
+            margin: 2rem 0 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        h2:first-child {
+            margin-top: 0;
+        }
+
+        h3 {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin: 1.5rem 0 0.75rem;
+        }
+
+        p {
+            margin-bottom: 1rem;
+            color: var(--text-secondary);
+        }
+
+        strong {
+            color: var(--text-primary);
+        }
+
+        a {
+            color: var(--accent-green);
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        ul, ol {
+            margin-bottom: 1rem;
+            padding-left: 1.5rem;
+        }
+
+        li {
+            margin-bottom: 0.5rem;
+            color: var(--text-secondary);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1.5rem 0;
+            background: var(--bg-secondary);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        th, td {
+            padding: 1rem;
+            border: 1px solid var(--border-color);
+            text-align: left;
+            color: var(--text-primary);
+        }
+
+        th {
+            background: var(--accent-blue);
+            font-weight: 600;
+        }
+
+        tr:nth-child(even) {
+            background: #1a2433;
+        }
+
+        .chart-container {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        .chart-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 1rem;
+            text-align: center;
+        }
+
+        .chart-caption {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            text-align: center;
+            margin-top: 1rem;
+            font-style: italic;
+        }
+
+        .ref-link {
+            color: var(--accent-blue);
+            text-decoration: none;
+            font-weight: 600;
+            font-size: 0.85em;
+        }
+
+        .ref-link:hover {
+            color: var(--accent-green);
+            text-decoration: underline;
+        }
+
+        .references-section {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            border-radius: 16px;
+            padding: 2rem;
+            margin-top: 2rem;
+            border: 1px solid var(--border-color);
+        }
+
+        .references-section h2 {
+            color: var(--accent-amber);
+            margin-top: 0;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .references-section h2::before {
+            content: "📚";
+        }
+
+        .reference-item {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border-left: 3px solid var(--accent-green);
+            display: flex;
+            gap: 1rem;
+            align-items: flex-start;
+        }
+
+        .reference-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .reference-number {
+            color: var(--accent-blue);
+            font-weight: 700;
+            font-size: 1rem;
+            min-width: 2rem;
+        }
+
+        .reference-content {
+            flex: 1;
+        }
+
+        .reference-title {
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 0.5rem;
+        }
+
+        .reference-url {
+            color: var(--accent-green);
+            font-size: 0.9rem;
+            word-break: break-all;
+        }
+
+        .reference-summary {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 2rem;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            border-top: 1px solid var(--border-color);
+            margin-top: 2rem;
+        }
+
+        .positive {
+            color: var(--accent-green);
+        }
+
+        .negative {
+            color: var(--accent-red);
+        }
+
+        /* Fix Plotly modebar */
+        .modebar-btn { color: var(--text-primary) !important; }
+        
+        /* Dropdown header (selected item display) */
+        .updatemenu-header {
+            cursor: pointer !important;
+        }
+        .updatemenu-header rect {
+            fill: var(--bg-secondary) !important;
+            stroke: var(--border-color) !important;
+        }
+        .updatemenu-header text {
+            fill: var(--text-primary) !important;
+        }
+        .updatemenu-header:hover rect {
+            fill: #334155 !important;
+        }
+        
+        /* Dropdown menu container */
+        .updatemenu-dropdown-container rect {
+            fill: var(--bg-secondary) !important;
+            stroke: var(--border-color) !important;
+        }
+        
+        /* Dropdown items */
+        .updatemenu-item rect {
+            fill: var(--bg-secondary) !important;
+        }
+        .updatemenu-item text {
+            fill: var(--text-primary) !important;
+        }
+        .updatemenu-item:hover rect {
+            fill: var(--accent-blue) !important;
+        }
+        .updatemenu-item:hover text {
+            fill: #ffffff !important;
+        }
+        
+        /* Active/selected dropdown item */
+        .updatemenu-item-active rect {
+            fill: var(--accent-blue) !important;
+        }
+        .updatemenu-item-active text {
+            fill: #ffffff !important;
+        }
+        
+        /* Button type menus */
+        .updatemenu-button {
+            cursor: pointer !important;
+        }
+        .updatemenu-button rect {
+            fill: var(--bg-secondary) !important;
+            stroke: var(--border-color) !important;
+        }
+        .updatemenu-button text {
+            fill: var(--text-primary) !important;
+        }
+        .updatemenu-button:hover rect {
+            fill: #334155 !important;
+        }
+        .updatemenu-button:hover text {
+            fill: #ffffff !important;
+        }
+        
+        /* Ensure all menu containers have dark background */
+        .updatemenu-container rect {
+            stroke: var(--border-color) !important;
+        }
+        
+        /* Fix dropdown arrow color */
+        .updatemenu-header path {
+            stroke: var(--text-primary) !important;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+
+            header h1 {
+                font-size: 1.75rem;
+            }
+
+            .content {
+                padding: 1.5rem;
+            }
+
+            table {
+                font-size: 0.85rem;
+            }
+
+            th, td {
+                padding: 0.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="container">
+            <h1>Boletim Epidemiológico — SRAG</h1>
+            <p class="subtitle">Síndrome Respiratória Aguda Grave | Brasil</p>
+        </div>
+    </header>
+
+    <main class="container">
+        <div class="content">
+            {{CONTENT}}
+        </div>
+
+        {{REFERENCES_SECTION}}
+    </main>
+
+    <footer class="footer">
+        <p>{{FOOTER_TEXT}}</p>
+    </footer>
+</body>
+</html>
+
