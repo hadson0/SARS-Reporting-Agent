@@ -1,435 +1,326 @@
-"""HTML Conversion Module.
-
-Converts Markdown reports to beautiful HTML with embedded Plotly charts.
-"""
+"""Markdown to HTML conversion with embedded Plotly charts."""
 
 import re
+from datetime import datetime
 from pathlib import Path
 
-# Modern dark theme HTML template
-HTML_TEMPLATE = """<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Boletim Epidemiológico — SRAG</title>
-    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --bg-primary: #0f172a;
-            --bg-secondary: #1e293b;
-            --bg-card: #1e293b;
-            --text-primary: #f1f5f9;
-            --text-secondary: #94a3b8;
-            --accent-blue: #3b82f6;
-            --accent-green: #10b981;
-            --accent-amber: #f59e0b;
-            --accent-red: #ef4444;
-            --border-color: #334155;
-        }
+import markdown
+import structlog
 
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+log = structlog.get_logger()
 
-        body {
-            font-family: 'Inter', system-ui, -apple-system, sans-serif;
-            background: var(--bg-primary);
-            color: var(--text-primary);
-            line-height: 1.7;
-            min-height: 100vh;
-        }
+TEMPLATE_PATH = Path(__file__).parent.parent / "templates" / "report_template.html"
+CHART_FILES = [
+    "daily_cases_30d.html",
+    "monthly_cases_12m.html",
+    "rolling_avg_7d.html",
+    "cases_by_uf.html",
+]
 
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
 
-        header {
-            background: linear-gradient(135deg, var(--bg-secondary) 0%, #0f172a 100%);
-            border-bottom: 1px solid var(--border-color);
-            padding: 3rem 0;
-            margin-bottom: 2rem;
-        }
-
-        header h1 {
-            font-size: 2.5rem;
-            font-weight: 700;
-            background: linear-gradient(135deg, var(--accent-blue), var(--accent-green));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-            margin-bottom: 0.5rem;
-        }
-
-        header .subtitle {
-            color: var(--text-secondary);
-            font-size: 1.1rem;
-        }
-
-        .content {
-            background: var(--bg-card);
-            border-radius: 16px;
-            padding: 2.5rem;
-            margin-bottom: 2rem;
-            border: 1px solid var(--border-color);
-            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
-        }
-
-        h2 {
-            font-size: 1.5rem;
-            font-weight: 600;
-            color: var(--accent-blue);
-            margin: 2rem 0 1rem;
-            padding-bottom: 0.5rem;
-            border-bottom: 2px solid var(--border-color);
-        }
-
-        h2:first-child {
-            margin-top: 0;
-        }
-
-        h3 {
-            font-size: 1.2rem;
-            font-weight: 600;
-            color: var(--text-primary);
-            margin: 1.5rem 0 0.75rem;
-        }
-
-        p {
-            margin-bottom: 1rem;
-            color: var(--text-secondary);
-        }
-
-        strong {
-            color: var(--text-primary);
-            font-weight: 600;
-        }
-
-        .chart-container {
-            background: var(--bg-primary);
-            border-radius: 12px;
-            padding: 1.5rem;
-            margin: 1.5rem 0;
-            border: 1px solid var(--border-color);
-        }
-
-        .chart-container .chart-title {
-            font-size: 0.9rem;
-            color: var(--text-secondary);
-            margin-bottom: 1rem;
-            font-style: italic;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 1.5rem 0;
-            font-size: 0.95rem;
-        }
-
-        th, td {
-            padding: 0.875rem 1rem;
-            text-align: left;
-            border-bottom: 1px solid var(--border-color);
-        }
-
-        th {
-            background: var(--bg-primary);
-            font-weight: 600;
-            color: var(--accent-blue);
-            text-transform: uppercase;
-            font-size: 0.8rem;
-            letter-spacing: 0.05em;
-        }
-
-        tr:hover td {
-            background: rgba(59, 130, 246, 0.05);
-        }
-
-        .positive {
-            color: var(--accent-green);
-        }
-
-        .negative {
-            color: var(--accent-red);
-        }
-
-        ul, ol {
-            margin: 1rem 0 1rem 1.5rem;
-            color: var(--text-secondary);
-        }
-
-        li {
-            margin-bottom: 0.5rem;
-        }
-
-        a {
-            color: var(--accent-blue);
-            text-decoration: none;
-            transition: color 0.2s;
-        }
-
-        a:hover {
-            color: var(--accent-green);
-            text-decoration: underline;
-        }
-
-        .footer {
-            text-align: center;
-            padding: 2rem;
-            color: var(--text-secondary);
-            font-size: 0.9rem;
-            border-top: 1px solid var(--border-color);
-            margin-top: 2rem;
-        }
-
-        blockquote {
-            border-left: 4px solid var(--accent-blue);
-            padding-left: 1rem;
-            margin: 1rem 0;
-            color: var(--text-secondary);
-            font-style: italic;
-        }
-
-        em {
-            color: var(--text-secondary);
-            font-style: italic;
-        }
-
-        @media (max-width: 768px) {
-            .container {
-                padding: 1rem;
-            }
-
-            header h1 {
-                font-size: 1.75rem;
-            }
-
-            .content {
-                padding: 1.5rem;
-            }
-
-            table {
-                font-size: 0.85rem;
-            }
-
-            th, td {
-                padding: 0.5rem;
-            }
-        }
-    </style>
-</head>
-<body>
-    <header>
-        <div class="container">
-            <h1> Boletim Epidemiológico — SRAG</h1>
-            <p class="subtitle">Síndrome Respiratória Aguda Grave | Brasil</p>
-        </div>
-    </header>
-
-    <main class="container">
-        <div class="content">
-            {{CONTENT}}
-        </div>
-    </main>
-
-    <footer class="footer">
-        <p>{{FOOTER_TEXT}}</p>
-    </footer>
-</body>
-</html>"""
-
-
-def _markdown_to_html(markdown: str) -> str:
-    """Convert Markdown content to HTML."""
-    html = markdown
-
-    html = re.sub(r'^#\s+Boletim Epidemiológico.*?\n', '', html, flags=re.MULTILINE)
-
-    # Convert headers
-    html = re.sub(r'^##\s+(.+)$', r'<h2>\1</h2>', html, flags=re.MULTILINE)
-    html = re.sub(r'^###\s+(.+)$', r'<h3>\1</h3>', html, flags=re.MULTILINE)
-
-    # Preserve image references
-    html = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', r'{{IMG:\1::\2}}', html)
-
-    # Convert bold
-    html = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', html)
-
-    # Convert italic
-    html = re.sub(r'(?<!\*)\*([^*]+)\*(?!\*)', r'<em>\1</em>', html)
-
-    # Convert markdown links [text](url)
-    html = re.sub(r'\[([^\]]+)\]\(([^)]+)\)', r'<a href="\2" target="_blank">\1</a>', html)
-
-    # Convert bare URL links [https://...]
-    html = re.sub(
-        r'\[(https?://[^\]]+)\]',
-        r'<a href="\1" target="_blank">link</a>',
-        html
-    )
-
-    # Restore image placeholders
-    html = re.sub(r'\{\{IMG:([^:]*?)::([^}]+?)\}\}', r'<div class="image-placeholder" data-title="\1" data-src="\2"></div>', html)
-
-    # Convert tables
-    def convert_table(match: re.Match) -> str:
-        lines = match.group(0).strip().split('\n')
-        if len(lines) < 2:
-            return match.group(0)
-
-        table_html = '<table>\n<thead>\n<tr>'
-        # Header row
-        headers = [cell.strip() for cell in lines[0].split('|') if cell.strip()]
-        for header in headers:
-            table_html += f'<th>{header}</th>'
-        table_html += '</tr>\n</thead>\n<tbody>\n'
-
-        # Data rows 
-        for line in lines[2:]:
-            if line.strip():
-                cells = [cell.strip() for cell in line.split('|') if cell.strip()]
-                table_html += '<tr>'
-                for cell in cells:
-                    # Color positive/negative values
-                    cell_class = ''
-                    if '+' in cell and '%' in cell:
-                        cell_class = ' class="positive"'
-                    elif '-' in cell and '%' in cell:
-                        cell_class = ' class="negative"'
-                    table_html += f'<td{cell_class}>{cell}</td>'
-                table_html += '</tr>\n'
-        table_html += '</tbody>\n</table>'
-        return table_html
-
-    # Find tables
-    html = re.sub(r'(\|[^\n]+\|[\n])+', convert_table, html)
-
-    # Convert unordered lists
-    def convert_ul(match: re.Match) -> str:
-        items = re.findall(r'^[-*]\s+(.+)$', match.group(0), re.MULTILINE)
-        if items:
-            return '<ul>\n' + '\n'.join(f'<li>{item}</li>' for item in items) + '\n</ul>'
-        return match.group(0)
-
-    html = re.sub(r'(^[-*]\s+.+$\n?)+', convert_ul, html, flags=re.MULTILINE)
-
-    # Convert numbered lists
-    def convert_ol(match: re.Match) -> str:
-        items = re.findall(r'^\d+\.\s+(.+)$', match.group(0), re.MULTILINE)
-        if items:
-            return '<ol>\n' + '\n'.join(f'<li>{item}</li>' for item in items) + '\n</ol>'
-        return match.group(0)
-
-    html = re.sub(r'(^\d+\.\s+.+$\n?)+', convert_ol, html, flags=re.MULTILINE)
-
-    # Convert paragraphs
-    lines = html.split('\n')
-    result = []
-    for line in lines:
-        stripped = line.strip()
-        if stripped and not stripped.startswith('<') and not stripped.startswith('|'):
-            result.append(f'<p>{stripped}</p>')
-        else:
-            result.append(line)
-    html = '\n'.join(result)
-
-    # Clean up empty paragraphs
-    html = re.sub(r'<p>\s*</p>', '', html)
-
-    return html
-
-
-def _embed_charts(html: str, output_dir: Path) -> str:
-    """Replace image placeholders with embedded Plotly charts."""
-    chart_files = {
-        "daily_cases_30d": output_dir / "daily_cases_30d.html",
-        "monthly_cases_12m": output_dir / "monthly_cases_12m.html",
-        "rolling_avg_7d": output_dir / "rolling_avg_7d.html",
-        "year_comparison": output_dir / "year_comparison.html",
-    }
-
-    for chart_name, chart_path in chart_files.items():
-        # Match the image placeholder format
-        pattern = rf'<div class="image-placeholder" data-title="([^"]*)" data-src="[^"]*{chart_name}\.(png|html)"></div>'
-
-        if chart_path.exists():
-            chart_html = chart_path.read_text(encoding="utf-8")
-
-            # Use a function for replacement to avoid regex escape issues in chart HTML
-            def make_replacement(match: re.Match, chart_content: str = chart_html) -> str:
-                title = match.group(1)
-                return f'''<div class="chart-container">
-                <div class="chart-title">{title}</div>
-                {chart_content}
-            </div>'''
-
-            html = re.sub(pattern, make_replacement, html)
-        else:
-            # Chart not found, show placeholder
-            html = re.sub(
-                pattern,
-                f'<div class="chart-container"><p>Gráfico não disponível: {chart_name}</p></div>',
-                html
-            )
-
-    # Remove caption paragraphs
-    html = re.sub(r'<p><em>Figura\s+\d+:[^<]+</em></p>', '', html)
-
-    return html
-
-
-def generate_html_report(markdown_content: str, output_dir: Path) -> str:
-    """Convert Markdown report to beautiful HTML with embedded Plotly charts.
-
-    Args:
-        markdown_content: The complete Markdown report content.
-        output_dir: Path to the output directory containing charts.
+def _load_template() -> str:
+    """Load HTML template from disk.
 
     Returns:
-        Status message.
+        The HTML template content as a string.
     """
-    from datetime import datetime
+    return TEMPLATE_PATH.read_text(encoding="utf-8")
 
-    try:
-        # Extract date from markdown
-        date_match = re.search(r'Relatório gerado em (\d{2}/\d{2}/\d{4})', markdown_content)
-        if date_match:
-            report_date = date_match.group(1)
+
+def _strip_first_h1(md_content: str) -> str:
+    """Remove the first H1 heading since template already has the title.
+
+    Args:
+        md_content: The markdown content to process.
+
+    Returns:
+        Markdown content with the first H1 heading removed.
+    """
+    lines = md_content.split("\n")
+    result = []
+    found_first_h1 = False
+
+    for line in lines:
+        if not found_first_h1 and line.strip().startswith("# "):
+            found_first_h1 = True
+            continue
+        result.append(line)
+
+    return "\n".join(result)
+
+
+def _strip_generated_date_line(md_content: str) -> str:
+    """Remove 'Relatório gerado em...' line since footer already has this info.
+
+    Args:
+        md_content: The markdown content to process.
+
+    Returns:
+        Markdown content with the generated date line removed.
+    """
+    lines = md_content.split("\n")
+    result = [line for line in lines if "Relatório gerado em" not in line]
+    return "\n".join(result)
+
+
+def _fix_markdown_tables(md_content: str) -> str:
+    """Ensure blank lines around markdown tables for proper parsing.
+
+    Args:
+        md_content: The markdown content to process.
+
+    Returns:
+        Markdown content with blank lines added around tables.
+    """
+    lines = md_content.split("\n")
+    result = []
+
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        is_table_line = stripped.startswith("|") and "|" in stripped[1:]
+
+        if is_table_line and result:
+            prev_line = result[-1].strip()
+            if prev_line and not prev_line.startswith("|"):
+                result.append("")
+
+        result.append(line)
+
+        if is_table_line and i + 1 < len(lines):
+            next_line = lines[i + 1].strip()
+            if next_line and not next_line.startswith("|"):
+                result.append("")
+
+    return "\n".join(result)
+
+
+def _extract_inline_references(md_content: str) -> tuple[str, list[dict[str, str]]]:
+    """Extract inline markdown links (not images) and convert to numbered references.
+
+    Args:
+        md_content: The markdown content containing inline links.
+
+    Returns:
+        A tuple of (processed content with numbered refs, list of reference dicts).
+    """
+    references: list[dict[str, str]] = []
+    seen_urls: dict[str, int] = {}
+
+    def replace_link(match: re.Match) -> str:
+        """Replace markdown link with numbered reference."""
+        full_match = match.group(0)
+        prefix = match.group(1)
+        text = match.group(2)
+        url = match.group(3)
+
+        if prefix == "!":
+            return full_match
+
+        if not url.startswith(("http://", "https://")):
+            return full_match
+
+        if url in seen_urls:
+            ref_num = seen_urls[url]
         else:
-            report_date = datetime.now().strftime("%d/%m/%Y")
+            ref_num = len(references) + 1
+            seen_urls[url] = ref_num
 
-        # Convert markdown to HTML
-        content_html = _markdown_to_html(markdown_content)
+            title = _extract_title_from_url(url)
+            references.append(
+                {
+                    "num": str(ref_num),
+                    "title": title,
+                    "url": url,
+                }
+            )
 
-        # Remove the "Relatório gerado em" line from content
-        content_html = re.sub(
-            r'<p>Relatório gerado em \d{2}/\d{2}/\d{4}\.?</p>',
-            '',
-            content_html
+        return f"{prefix}[{ref_num}]"
+
+    pattern = r"(.?)(\[[^\]]+\])\(([^)]+)\)"
+    processed_content = re.sub(pattern, replace_link, md_content)
+    processed_content = re.sub(r"\(\[(\d+)\]\)", r"[\1]", processed_content)
+
+    return processed_content, references
+
+
+def _extract_title_from_url(url: str) -> str:
+    """Extract readable title from URL path.
+
+    Args:
+        url: The URL to extract a title from.
+
+    Returns:
+        A human-readable title derived from the URL path.
+    """
+    try:
+        from urllib.parse import urlparse, unquote
+
+        parsed = urlparse(url)
+        path = unquote(parsed.path)
+
+        segments = [
+            s
+            for s in path.split("/")
+            if s and s not in ("noticia", "saude", "nacional", "brasil")
+        ]
+
+        if segments:
+            title_segment = segments[-1]
+            title_segment = re.sub(r"\.(html|ghtml|htm|php)$", "", title_segment)
+            title = title_segment.replace("-", " ").replace("_", " ")
+            if len(title) > 80:
+                title = title[:77] + "..."
+            return title.title()
+        return parsed.netloc
+    except (ValueError, AttributeError):
+        return url
+
+
+def _build_references_html(references: list[dict[str, str]]) -> str:
+    """Generate styled HTML for references section.
+
+    Args:
+        references: List of reference dicts with 'num', 'title', and 'url' keys.
+
+    Returns:
+        HTML string for the references section, or empty string if no references.
+    """
+    if not references:
+        return ""
+
+    items_html = ""
+    for ref in references:
+        url_html = (
+            f'<a href="{ref["url"]}" target="_blank" class="reference-url">{ref["url"]}</a>'
+            if ref.get("url")
+            else ""
         )
+        items_html += f"""
+        <div class="reference-item">
+            <span class="reference-number">[{ref["num"]}]</span>
+            <div class="reference-content">
+                <div class="reference-title">{ref["title"]}</div>
+                {url_html}
+            </div>
+        </div>
+        """
 
-        # Embed Plotly charts
-        content_html = _embed_charts(content_html, output_dir)
+    return f"""
+    <div class="references-section">
+        <h2>Referências e Fontes</h2>
+        {items_html}
+    </div>
+    """
 
-        # Generate full HTML page
-        full_html = HTML_TEMPLATE.replace("{{CONTENT}}", content_html)
-        full_html = full_html.replace(
-            "{{FOOTER_TEXT}}",
-            f"Relatório gerado automaticamente pelo SARS Reporting Agent em {report_date}"
-        )
 
-        # Save HTML file
-        html_path = output_dir / "relatorio_srag.html"
-        html_path.write_text(full_html, encoding="utf-8")
+def _embed_charts(html_content: str, output_dir: Path) -> str:
+    """Replace chart image tags with Plotly iframes.
 
-        return f"HTML report generated: {html_path}"
+    Args:
+        html_content: The HTML content with image tags to replace.
+        output_dir: Directory where chart HTML files are located.
 
-    except Exception as e:
-        return f"Error converting to HTML: {e}"
+    Returns:
+        HTML content with image tags replaced by iframe embeds.
+    """
+    for chart_file in CHART_FILES:
+        chart_path = output_dir / chart_file
+        if not chart_path.exists():
+            log.warning("chart_file_not_found", chart_file=chart_file)
+            continue
+
+        pattern = rf'<img[^>]*src="{re.escape(chart_file)}"[^>]*/?\s*>'
+
+        iframe_html = f"""
+        <div class="chart-container">
+            <iframe src="{chart_file}" frameborder="0"
+                    style="width: 100%; height: 500px; border-radius: 8px;">
+            </iframe>
+        </div>
+        """
+        html_content = re.sub(pattern, iframe_html, html_content)
+
+    return html_content
+
+
+def _convert_markdown_to_html(md_content: str) -> str:
+    """Convert markdown to HTML with tables and code blocks.
+
+    Args:
+        md_content: The markdown content to convert.
+
+    Returns:
+        HTML string with tables and fenced code blocks rendered.
+    """
+    return markdown.markdown(
+        md_content,
+        extensions=["tables", "fenced_code"],
+    )
+
+
+def _colorize_table_values(html_content: str) -> str:
+    """Add color classes to table cells with positive/negative percentage values.
+
+    Args:
+        html_content: The HTML content with table cells to colorize.
+
+    Returns:
+        HTML with 'positive' or 'negative' classes added to percentage cells.
+    """
+
+    def colorize_cell(match: re.Match) -> str:
+        """Apply CSS class to cell based on positive/negative value prefix."""
+        full_tag = match.group(0)
+        content = match.group(1)
+        stripped = content.strip()
+
+        if re.match(r"^\+\d", stripped):
+            return f'<td class="positive">{content}</td>'
+        elif re.match(r"^[-−]\d", stripped):
+            return f'<td class="negative">{content}</td>'
+        return full_tag
+
+    pattern = r"<td>([^<]*)</td>"
+    return re.sub(pattern, colorize_cell, html_content)
+
+
+def generate_html_report(md_content: str, output_dir: Path) -> dict[str, str | int]:
+    """Transform markdown report into styled HTML with embedded charts.
+
+    Args:
+        md_content: The markdown report content to convert.
+        output_dir: Directory where the HTML file and charts are located.
+
+    Returns:
+        Dict with 'status', 'output_path', and 'references_count' keys.
+    """
+    output_dir = Path(output_dir)
+    log.info("html_conversion_started", output_dir=str(output_dir))
+
+    md_content = _strip_first_h1(md_content)
+    md_content = _strip_generated_date_line(md_content)
+    md_content = _fix_markdown_tables(md_content)
+    content_with_refs, references = _extract_inline_references(md_content)
+    html_body = _convert_markdown_to_html(content_with_refs)
+    html_body = _colorize_table_values(html_body)
+    html_body = _embed_charts(html_body, output_dir)
+    references_html = _build_references_html(references)
+
+    template = _load_template()
+    footer_text = f"Gerado automaticamente em {datetime.now().strftime('%d/%m/%Y às %H:%M')} | Dados: DATASUS OpenDATASUS"
+
+    final_html = (
+        template.replace("{{CONTENT}}", html_body)
+        .replace("{{REFERENCES_SECTION}}", references_html)
+        .replace("{{FOOTER_TEXT}}", footer_text)
+    )
+
+    output_path = output_dir / "relatorio_srag.html"
+    output_path.write_text(final_html, encoding="utf-8")
+    log.info("html_conversion_completed", output_path=str(output_path))
+
+    return {
+        "status": "success",
+        "output_path": str(output_path),
+        "references_count": len(references),
+    }
