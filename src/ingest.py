@@ -69,13 +69,16 @@ def ingest_csv_files() -> None:
             db_path=str(DB_PATH),
         )
 
-    except Exception as e:
-        log.error("ingestion_failed", error=str(e), error_type=type(e).__name__)
+    except duckdb.Error as e:
+        log.error("ingestion_database_error", error=str(e), error_type=type(e).__name__)
+        raise
+    except (OSError, IOError) as e:
+        log.error("ingestion_file_error", error=str(e), error_type=type(e).__name__)
         raise
 
 
 if __name__ == "__main__":
-    # Configure structlog for standalone execution
+    # Configure structlog
     structlog.configure(
         processors=[
             structlog.stdlib.add_log_level,
@@ -88,4 +91,3 @@ if __name__ == "__main__":
         cache_logger_on_first_use=True,
     )
     ingest_csv_files()
-

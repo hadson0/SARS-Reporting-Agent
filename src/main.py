@@ -1,8 +1,4 @@
-"""SARS Reporting Agent.
-
-Usage:
-    uv run python -m src.main          # Production mode
-    uv run python -m src.main --dev    # Development mode (verbose)
+"""SARS Reporting Agent entry point.
 """
 
 import argparse
@@ -20,24 +16,22 @@ from src.config import get_output_dir, is_dev_mode
 
 
 def configure_logging(dev_mode: bool) -> None:
-    """Configure structlog based on mode."""
+    """Configure structlog with dev or production settings."""
     if dev_mode:
-        # Dev mode: detailed logging with all info
         processors = [
             structlog.stdlib.add_log_level,
             structlog.processors.TimeStamper(fmt="iso"),
             structlog.processors.StackInfoRenderer(),
             structlog.dev.ConsoleRenderer(colors=True),
         ]
-        log_level = 0  # Show all logs
+        log_level = 0
     else:
-        # Production mode: minimal logging
         processors = [
             structlog.stdlib.add_log_level,
             structlog.processors.TimeStamper(fmt="%H:%M:%S"),
             structlog.dev.ConsoleRenderer(colors=True),
         ]
-        log_level = 20  # INFO level only
+        log_level = 20
 
     structlog.configure(
         processors=processors,
@@ -60,12 +54,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main(dev_mode: bool = False) -> str:
-    """Run the SARS Reporting Agent.
-
-    Args:
-        dev_mode: Enable verbose logging and detailed output.
-    """
-    # Set dev mode environment variable for agents to use
+    """Run the SARS Reporting Agent and return summary."""
     if dev_mode:
         os.environ["DEV_MODE"] = "true"
 
@@ -95,7 +84,4 @@ if __name__ == "__main__":
     dev = args.dev or is_dev_mode()
 
     report = main(dev_mode=dev)
-    print("\n" + "=" * 60)
-    print("RELATÓRIO SRAG")
-    print("=" * 60 + "\n")
     print(report)
